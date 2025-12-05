@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Lager Choas Game for EiA 2025</title>
+<style>
+  :root{--cell-size:80px;--grid-gap:6px}
+  body{font-family:system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;display:flex;flex-direction:column;align-items:center;padding:20px;background:#f3f4f6;color:#111}
+  h1{margin:0 0 12px}
+  .board-wrap{position:relative;display:inline-block;padding:18px;background:transparent}
+
+  /* Wand mit Öffnung in der dritten Zeile (Index 2) rechts */
+  .wall {
+    position:absolute;
+    inset:-2px;
+    border:20px solid #3a3a3a;
+    border-right:none; /* rechte Wand separat zeichnen wegen Öffnung */
+    border-radius:10px;
+    pointer-events:none;
+    z-index:1;
+  }
+  .wall::after {
+    content:"";
+    position:absolute;
+    top:0;left:calc(100% - 20px);
+    width:20px;
+    height:100%;
+    background:#3a3a3a;
+  }
+  /* Öffnung ausschneiden */
+  .wall::before {
+    content:"";
+    position:absolute;
+    top:calc((var(--cell-size))*2 + var(--grid-gap)*2 - 2px);
+    left:calc(100% - 20px);
+    width:20px;
+    height:calc(var(--cell-size) + var(--grid-gap));
+    background:#f3f4f6;
+    z-index:2;
+  }
+
+  .grid {
+    display:grid;
+    grid-template-columns:repeat(6,var(--cell-size));
+    grid-template-rows:repeat(6,var(--cell-size));
+    gap:var(--grid-gap);
+    background:transparent;
+    position:relative;
+    z-index:0;
+  }
+  .cell {
+    width:var(--cell-size);
+    height:var(--cell-size);
+    background:#d1d5db;
+    border-radius:6px;
+  }
+  .cell.empty {background:#c1c5ca}
+
+  .car {
+    position:absolute;
+    border-radius:6px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    color:#fff;
+    font-weight:700;
+    box-shadow:0 4px 8px rgba(0,0,0,0.15);
+    transition:transform 200ms ease;
+    z-index:3;
+  }
+
+  .btn-move {
+    position:absolute;
+    width:28px;
+    height:28px;
+    border-radius:50%;
+    color: rgb(0, 0,0);
+    background:rgba(255,255,255,0.95);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border:2px solid rgba(0,0,0,0.12);
+    cursor:pointer;
+    user-select:none;
+    font-weight:800;
+    z-index:4;
+  }
+  .btn-move:active{transform:scale(0.96)}
+  .btn-disabled{opacity:0.35;pointer-events:none}
+
+  .controls{display:flex;gap:12px;align-items:center;margin-top:12px}
+  button, .stat{background:#fff;border:1px solid #e5e7eb;padding:8px 12px;border-radius:8px}
+  button:hover{transform:translateY(-1px)}
+  .footer{margin-top:10px;color:#555;font-size:14px}
+
+  /* Lösungs-Button hervorgehoben */
+  #solutionBtn{background:#dc2626;color:#fff;font-weight:700;border-color:#b91c1c}
+  #solutionBtn:hover{transform:translateY(-1px);filter:brightness(0.95)}
+
+  @media (max-width:600px){:root{--cell-size:44px}}
+</style>
+</head>
+<body>
+  <h1>Lager Chaos</h1>
+  <div class="footer">Ziel: Bewege die rote Kiste durch die Öffnung rechts in der 3. Reihe.</div>
+  <div class="controls">
+        <div class="stat">Züge: <span id="moveCount">0</span></div>
+    <button id="resetBtn">Reset</button>
+    <div id="status" style="padding:8px 12px;border-radius:8px;background:#fff;border:1px solid #e5e7eb">Bereit</div>
+    <!-- <button id="solutionBtn">Lösung</button> -->
+  </div>
+
+  <div style="height: 1px; margin: 0 0 24px 0;"></div>
+
+  <div class="board-wrap">
+    <div class="wall"></div>
+    <div id="grid" class="grid" aria-label="Spielbrett"></div>
+  </div>
+
+<script>
+const ROWS = 6, COLS = 6;
+/*
+const initialCars = [
+  { id: 1, first: [2, 0], last: [2, 1], dir: 'h', color: '#ef4444' },
+  { id: 2, first: [0, 0], last: [1, 0], dir: 'v', color: '#06b6d4' },
+  { id: 3, first: [0, 2], last: [0, 3], dir: 'h', color: '#f59e0b' },
+  { id: 4, first: [1, 3], last: [2, 3], dir: 'v', color: '#10b981' },
+  { id: 5, first: [3, 1], last: [4, 1], dir: 'v', color: '#8b5cf6' },
+  { id: 6, first: [4, 2], last: [4, 4], dir: 'h', color: '#0ea5e9' },
+  { id: 7, first: [0, 5], last: [2, 5], dir: 'v', color: '#ef9a9a' },
+  { id: 8, first: [3, 4], last: [3, 5], dir: 'h', color: '#f472b6' }
+];
+*/
+const initialCars = [
+  { id: 1, first: [2, 1], last: [2, 2], dir: 'h', color: '#ef4444' }, /*X1*/
+  { id: 2, first: [0, 0], last: [0, 1], dir: 'h', color: '#06b6d4' }, /*A2*/
+  { id: 3, first: [3, 1], last: [3, 3], dir: 'h', color: '#f59e0b' }, /*Q3*/
+  { id: 4, first: [5, 3], last: [5, 5], dir: 'h', color: '#10b981' }, /*R4*/
+  { id: 5, first: [1, 0], last: [3, 0], dir: 'v', color: '#8b5cf6' }, /*P5*/
+  { id: 6, first: [0, 2], last: [1, 2], dir: 'v', color: '#0ea5e9' }, /*B6*/
+  { id: 7, first: [0, 3], last: [2, 3], dir: 'v', color: '#ef9a9a' }  /*O7*/
+];
+
+const solutionMoves = [
+  // Format: { carId: number, direction: 'u' | 'd' | 'l' | 'r' }
+  // u = up, d = down, l = left, r = right
+  { carId: 5, direction: 'd' },
+  { carId: 5, direction: 'd' },
+  { carId: 3, direction: 'r' },
+  { carId: 3, direction: 'r' },
+  { carId: 1, direction: 'l' },
+  { carId: 6, direction: 'd' },
+  { carId: 6, direction: 'd' },
+  { carId: 6, direction: 'd' },
+  { carId: 6, direction: 'd' },
+  { carId: 1, direction: 'r' },
+  { carId: 2, direction: 'r' },
+  { carId: 5, direction: 'u' },
+  { carId: 5, direction: 'u' },
+  { carId: 5, direction: 'u' },
+  { carId: 3, direction: 'l' },
+  { carId: 3, direction: 'l' },
+  { carId: 3, direction: 'l' },
+  { carId: 7, direction: 'd' },
+  { carId: 2, direction: 'r' },
+  { carId: 2, direction: 'r' },
+  { carId: 2, direction: 'r' },
+  { carId: 7, direction: 'u' },
+  { carId: 3, direction: 'r' },
+  { carId: 3, direction: 'r' },
+  { carId: 3, direction: 'r' },
+  { carId: 5, direction: 'd' },
+  { carId: 5, direction: 'd' },
+  { carId: 5, direction: 'd' },
+  { carId: 1, direction: 'l' },
+  { carId: 5, direction: 'u' },
+  { carId: 6, direction: 'u' },
+  { carId: 6, direction: 'u' },
+  { carId: 6, direction: 'u' },
+  { carId: 6, direction: 'u' },
+  { carId: 1, direction: 'r' },
+  { carId: 5, direction: 'u' },
+  { carId: 5, direction: 'u' },
+  { carId: 5, direction: 'u' },
+  { carId: 4, direction: 'l' },
+  { carId: 4, direction: 'l' },
+  { carId: 4, direction: 'l' },
+  { carId: 3, direction: 'l' },
+  { carId: 3, direction: 'l' },
+  { carId: 3, direction: 'l' },
+  { carId: 7, direction: 'd' },
+  { carId: 7, direction: 'd' },
+  { carId: 7, direction: 'd' },
+  { carId: 1, direction: 'r' },
+  { carId: 1, direction: 'r' },
+  { carId: 1, direction: 'r' },
+  { carId: 1, direction: 'r' },
+  { carId: 1, direction: 'r' }
+];
+
+let cars = [], board = [], history = [], moveCount = 0, solved = false;
+const gridEl = document.getElementById('grid');
+const moveCountEl = document.getElementById('moveCount');
+const resetBtn = document.getElementById('resetBtn');
+const statusEl = document.getElementById('status');
+const solutionBtn = document.getElementById('solutionBtn');
+
+let animationRunning = false;
+
+function makeEmptyBoard(){return Array.from({length:ROWS},()=>Array(COLS).fill(0));}
+function deepCopyCars(arr){return arr.map(c=>({id:c.id,first:[...c.first],last:[...c.last],dir:c.dir,color:c.color}));}
+function placeCarsOnBoard(carsArr){
+  const b=makeEmptyBoard();
+  for(const car of carsArr){
+    const [r1,c1]=car.first; const [r2,c2]=car.last;
+    if(car.dir==='h'){
+      for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++) if(r1>=0&&r1<ROWS&&c>=0&&c<COLS) b[r1][c]=car.id;
+    } else {
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++) if(r>=0&&r<ROWS&&c1>=0&&c1<COLS) b[r][c1]=car.id;
+    }
+  }
+  return b;
+}
+
+function initFromInitial(){cars=deepCopyCars(initialCars);board=placeCarsOnBoard(cars);history=[{cars:deepCopyCars(cars),board:board.map(r=>[...r])}];moveCount=0;solved=false;render();}
+
+function renderGrid(){
+  gridEl.innerHTML='';
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const div=document.createElement('div');
+      div.className='cell '+(board[r][c]===0?'empty':'');
+      div.dataset.r=r;div.dataset.c=c;
+      gridEl.appendChild(div);
+    }
+  }
+}
+
+function renderCars(){
+  document.querySelectorAll('.car').forEach(e=>e.remove());
+  const cellSize=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell-size'));
+  const gap=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-gap'));
+
+  for(const car of cars){
+    const el=document.createElement('div');
+    el.className='car';el.dataset.id=car.id;el.style.background=car.color; /*el.textContent=car.id;*/
+    if(car.dir==='h'){
+      const r=car.first[0];
+      const cStart=Math.min(car.first[1],car.last[1]);
+      const cEnd=Math.max(car.first[1],car.last[1]);
+      const width=cellSize*(cEnd-cStart+1)+gap*(cEnd-cStart);
+      const left=cStart*(cellSize+gap)+18;
+      const top=r*(cellSize+gap)+18;
+      el.style.width=width+'px';
+      el.style.height=cellSize+'px';
+      el.style.left=left+'px';
+      el.style.top=top+'px';
+    } else {
+      const c=car.first[1];
+      const rStart=Math.min(car.first[0],car.last[0]);
+      const rEnd=Math.max(car.first[0],car.last[0]);
+      const height=cellSize*(rEnd-rStart+1)+gap*(rEnd-rStart);
+      const top=rStart*(cellSize+gap)+18;
+      const left=c*(cellSize+gap)+18;
+      el.style.width=cellSize+'px';
+      el.style.height=height+'px';
+      el.style.left=left+'px';
+      el.style.top=top+'px';
+    }
+
+    const ends=[car.first,car.last];
+    for(const [r,c] of ends){
+      const btn = document.createElement('div');
+      btn.className = 'btn-move';
+      btn.dataset.car = car.id;
+      btn.dataset.r = r;
+      btn.dataset.c = c;
+      const offsetX = (car.dir === 'h') ? (c - Math.min(car.first[1], car.last[1])) * (cellSize + gap) + cellSize / 2 - 14 : cellSize / 2 - 14;
+      const offsetY = (car.dir === 'v') ? (r - Math.min(car.first[0], car.last[0])) * (cellSize + gap) + cellSize / 2 - 14 : cellSize / 2 - 14;
+      btn.style.left = offsetX + 'px';
+      btn.style.top = offsetY + 'px';
+
+      // SVG arrow
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '18');
+      svg.setAttribute('viewBox', '0 0 18 18');
+      svg.style.display = 'block';
+      svg.style.margin = 'auto';
+
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M6 4 L12 9 L6 14');
+      path.setAttribute('stroke', '#222');
+      path.setAttribute('stroke-width', '2.5');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(path);
+
+      btn.appendChild(svg);
+
+      // Rotate arrow depending on direction
+      if (car.dir === 'h') {
+        if (c === Math.min(car.first[1], car.last[1])) {
+          btn.style.transform = 'rotate(180deg)';
+        }
+      } else {
+        if (r === Math.min(car.first[0], car.last[0])) {
+          btn.style.transform = 'rotate(-90deg)';
+        } else {
+          btn.style.transform = 'rotate(90deg)';
+        }
+      }
+
+      btn.addEventListener('click', onMoveButtonClicked);
+      el.appendChild(btn);
+    }
+    document.querySelector('.board-wrap').appendChild(el);
+  }
+}
+
+function render(){renderGrid();renderCars();moveCountEl.textContent=moveCount;statusEl.textContent=solved?'Gelöst!':'Bereit';}
+function onMoveButtonClicked(e){if(solved||animationRunning)return;const b=e.currentTarget;const id=parseInt(b.dataset.car);const r=parseInt(b.dataset.r);const c=parseInt(b.dataset.c);const car=cars.find(x=>x.id===id);if(!car)return;let dr=0,dc=0;if(car.dir==='h'){if(c===Math.min(car.first[1],car.last[1]))dc=-1;else dc=1;}else{if(r===Math.min(car.first[0],car.last[0]))dr=-1;else dr=1;}attemptMove(id,dr,dc);}
+
+function attemptMove(id,dr,dc){
+  const car=cars.find(c=>c.id===id);if(!car)return;
+  const newFirst=[car.first[0]+dr,car.first[1]+dc];const newLast=[car.last[0]+dr,car.last[1]+dc];
+  if(car.id===1&&dc===1){const rightmostC=Math.max(car.first[1],car.last[1]);if(rightmostC===COLS-1&&car.first[0]===2){moveCount++;solved=true;statusEl.textContent='Kiste 1 ist durch die Öffnung!';render();return;}}
+  const inBounds=(r,c)=>r>=0&&r<ROWS&&c>=0&&c<COLS;
+  const newCells=[];
+  if(car.dir==='h'){for(let c=Math.min(newFirst[1],newLast[1]);c<=Math.max(newFirst[1],newLast[1]);c++)if(inBounds(newFirst[0],c))newCells.push([newFirst[0],c]);}
+  else{for(let r=Math.min(newFirst[0],newLast[0]);r<=Math.max(newFirst[0],newLast[0]);r++)if(inBounds(r,newFirst[1]))newCells.push([r,newFirst[1]]);}
+  for(const [r,c] of newCells){const occ=board[r][c];if(occ!==0&&occ!==car.id){flashStatus('Blockiert!');return;}}
+  const wouldLeave=newCells.some(([r,c])=>!inBounds(r,c));
+  if(wouldLeave){flashStatus('Wand!');return;}
+  car.first=newFirst;car.last=newLast;board=placeCarsOnBoard(cars);moveCount++;render();
+}
+
+async function playSolution(moves) {
+  animationRunning = true;
+  initFromInitial();
+  
+  for (const move of moves) {
+    if (!animationRunning) break;
+    
+    const carId = move.carId;
+    const direction = move.direction.toLowerCase();
+    
+    let dr = 0, dc = 0;
+    if (direction === 'u') dr = -1;
+    else if (direction === 'd') dr = 1;
+    else if (direction === 'l') dc = -1;
+    else if (direction === 'r') dc = 1;
+    
+    attemptMoveInternal(carId, dr, dc);
+    render();
+    
+    if (solved) break;
+    
+    await new Promise(resolve => setTimeout(resolve, 700));
+  }
+  
+  animationRunning = false;
+}
+
+function attemptMoveInternal(id, dr, dc) {
+  const car = cars.find(c => c.id === id);
+  if (!car) return;
+  
+  const newFirst = [car.first[0] + dr, car.first[1] + dc];
+  const newLast = [car.last[0] + dr, car.last[1] + dc];
+  
+  if (car.id === 1 && dc === 1) {
+    const rightmostC = Math.max(car.first[1], car.last[1]);
+    if (rightmostC === COLS - 1 && car.first[0] === 2) {
+      moveCount++;
+      solved = true;
+      statusEl.textContent = 'Kiste 1 ist durch die Öffnung!';
+      return;
+    }
+  }
+  
+  const inBounds = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
+  const newCells = [];
+  
+  if (car.dir === 'h') {
+    for (let c = Math.min(newFirst[1], newLast[1]); c <= Math.max(newFirst[1], newLast[1]); c++)
+      if (inBounds(newFirst[0], c)) newCells.push([newFirst[0], c]);
+  } else {
+    for (let r = Math.min(newFirst[0], newLast[0]); r <= Math.max(newFirst[0], newLast[0]); r++)
+      if (inBounds(r, newFirst[1])) newCells.push([r, newFirst[1]]);
+  }
+  
+  for (const [r, c] of newCells) {
+    const occ = board[r][c];
+    if (occ !== 0 && occ !== car.id) return;
+  }
+  
+  const wouldLeave = newCells.some(([r, c]) => !inBounds(r, c));
+  if (wouldLeave) return;
+  
+  car.first = newFirst;
+  car.last = newLast;
+  board = placeCarsOnBoard(cars);
+  moveCount++;
+}
+
+function flashStatus(m){statusEl.textContent=m;setTimeout(()=>{if(!solved)statusEl.textContent='Bereit';},1000);}
+resetBtn.addEventListener('click',()=>{animationRunning=false;initFromInitial();statusEl.textContent='Reset';setTimeout(()=>statusEl.textContent='Bereit',900);});
+/*
+solutionBtn.addEventListener('click', () => {
+  if (solutionMoves.length > 0) {
+    playSolution(solutionMoves);
+  }
+});
+*/
+(function(){for(let i=0;i<ROWS*COLS;i++){const d=document.createElement('div');d.className='cell';gridEl.appendChild(d);}initFromInitial();})();
+</script>
+</body>
+</html>
+ 
